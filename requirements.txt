@@ -1,0 +1,8 @@
+streamlit
+google-api-python-client
+pandas
+openpyxl
+groq
+plotly
+wordcloud
+matplotlib
