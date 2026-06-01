@@ -70,33 +70,52 @@ st.sidebar.markdown(
 
 # ── Functions ──────────────────────────────
 
-def get_comments(youtube, video_id, max_comments=100):
+def get_comments(youtube, video_id):
+    """
+    FIX 1: max_comments limit hataya — ab saare comments fetch honge.
+    FIX 2: replies bhi fetch honge (part='snippet,replies').
+    """
     comments = []
     try:
         request = youtube.commentThreads().list(
-            part="snippet",
+            part="snippet,replies",       # FIX: replies bhi include
             videoId=video_id,
             maxResults=100,
             textFormat="plainText"
         )
         response = request.execute()
+
         for item in response["items"]:
+            # Top-level comment
             comment = item["snippet"]["topLevelComment"]["snippet"]
             comments.append({
                 "Comment": comment["textDisplay"],
                 "Likes": comment["likeCount"],
                 "Date": comment["publishedAt"][:10]
             })
+            # FIX: Replies bhi add karo
+            if "replies" in item:
+                for reply in item["replies"]["comments"]:
+                    r = reply["snippet"]
+                    comments.append({
+                        "Comment": r["textDisplay"],
+                        "Likes": r["likeCount"],
+                        "Date": r["publishedAt"][:10]
+                    })
+
         next_page_token = response.get("nextPageToken")
-        while next_page_token and len(comments) < max_comments:
+
+        # FIX: Koi limit nahi — jab tak pages hain, fetch karte raho
+        while next_page_token:
             request = youtube.commentThreads().list(
-                part="snippet",
+                part="snippet,replies",
                 videoId=video_id,
                 maxResults=100,
                 pageToken=next_page_token,
                 textFormat="plainText"
             )
             response = request.execute()
+
             for item in response["items"]:
                 comment = item["snippet"]["topLevelComment"]["snippet"]
                 comments.append({
@@ -104,16 +123,27 @@ def get_comments(youtube, video_id, max_comments=100):
                     "Likes": comment["likeCount"],
                     "Date": comment["publishedAt"][:10]
                 })
+                if "replies" in item:
+                    for reply in item["replies"]["comments"]:
+                        r = reply["snippet"]
+                        comments.append({
+                            "Comment": r["textDisplay"],
+                            "Likes": r["likeCount"],
+                            "Date": r["publishedAt"][:10]
+                        })
+
             next_page_token = response.get("nextPageToken")
+
     except Exception as e:
         st.error(f"Error: {str(e)}")
-    return comments[:max_comments]
+
+    return comments  # FIX: Poora return, koi slice nahi
 
 
 def analyze_sentiment_batch(comments_list, groq_api_key):
     client = Groq(api_key=groq_api_key)
     sentiments = []
-    batch_size = 10
+    batch_size = 20       # FIX: 10 se 20 kiya — faster processing
     progress = st.progress(0)
     total = len(comments_list)
 
@@ -132,7 +162,7 @@ Comments:
             response = client.chat.completions.create(
                 model="llama-3.3-70b-versatile",
                 messages=[{"role": "user", "content": prompt}],
-                max_tokens=200
+                max_tokens=400    # FIX: 200 se 400 kiya — larger batches ke liye
             )
             result = response.choices[0].message.content.strip()
             lines = result.split("\n")
@@ -302,15 +332,8 @@ video_id = st.text_input(
     placeholder="dQw4w9WgXcQ"
 )
 
-max_comments = st.slider(
-    "Kitne comments analyze karne hain?",
-    min_value=50,
-    max_value=500,
-    value=100,
-    step=50
-)
-
-st.info("💡 Video ID YouTube URL mein hota hai: youtube.com/watch?v=**VIDEO_ID**")
+# FIX: Slider hataya — ab saare comments fetch honge automatically
+st.info("💡 Video ID YouTube URL mein hota hai: youtube.com/watch?v=**VIDEO_ID** | Saare comments automatically fetch honge!")
 
 # Session state — data store karne ke liye
 if "sentiment_df" not in st.session_state:
@@ -325,9 +348,9 @@ if st.button("🚀 Analyze Karo!", type="primary"):
     elif not video_id:
         st.error("Video ID daalo!")
     else:
-        with st.spinner("💬 Comments fetch ho rahe hain..."):
+        with st.spinner("💬 Comments fetch ho rahe hain... (saare comments aa rahe hain, thoda time lagega)"):
             youtube = build("youtube", "v3", developerKey=youtube_api_key)
-            comments_data = get_comments(youtube, video_id, max_comments)
+            comments_data = get_comments(youtube, video_id)  # FIX: max_comments parameter hataya
 
         if not comments_data:
             st.error("Comments nahi mile! Video ID check karo.")
